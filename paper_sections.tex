@@ -1,0 +1,283 @@
+% ----------------------------------------------------------------
+%  Drop-in sections for IEEEtran conference paper:
+%  "Reactive versus Anticipatory Relay Placement for Connectivity
+%   Maintenance in UAV Swarms: A Cost-Aware Study"
+%
+%  Preamble additions required:
+%    \usepackage{amsmath,amsthm,amssymb}
+%    \usepackage{booktabs}
+%    \newtheorem{lemma}{Lemma}
+%    \newtheorem{corollary}{Corollary}[lemma]
+% ----------------------------------------------------------------
+
+% ================================================================
+\section{System Model}
+\label{sec:system}
+% ================================================================
+
+\subsection{Scenario}
+
+We consider a swarm of $N{=}10$ homogeneous mission drones
+operating inside the bounded 3-D volume
+$\mathcal{V} = [0,200]\!\times\![0,200]\!\times\![0,50]$\,m,
+assisted by a single mobile relay drone.
+Time is discretised into $T{=}300$ steps of duration
+$\Delta t{=}1$\,s.
+
+\subsection{Mobility Model}
+
+Each mission drone $i$ maintains a velocity vector
+$\mathbf{v}_i(t)\in\mathbb{R}^3$ that evolves according to
+the 3-D Gauss--Markov process \TODO{cite}
+\begin{equation}
+  \mathbf{v}_i(t)
+  = \alpha\,\mathbf{v}_i(t-1)
+    + \sqrt{1-\alpha^2}\,\sigma\,\boldsymbol{\varepsilon}_i(t),
+    \qquad
+    \boldsymbol{\varepsilon}_i(t)\!\sim\!\mathcal{N}(\mathbf{0},\mathbf{I}_3),
+  \label{eq:gm}
+\end{equation}
+with memory factor $\alpha=0.85$ and per-component noise
+standard deviation $\sigma=2.0$\,m/s.
+Because the long-run mean is zero ($\boldsymbol{\mu}=\mathbf{0}$,
+isotropic), the stationary per-component distribution is
+$\mathcal{N}(0,\sigma^2)$, so the stationary speed
+$\|\mathbf{v}_i\|_2$ follows a chi distribution with three
+degrees of freedom and scale $\sigma$.
+The resulting \emph{realized} mean drone speed is
+$\sigma\sqrt{8/\pi}\approx 3.19$\,m/s, confirmed
+empirically over 90\,000 samples.
+Position is integrated as
+$\mathbf{p}_i(t)=\mathbf{p}_i(t-1)+\mathbf{v}_i(t)\Delta t$
+with elastic boundary reflection.
+
+\subsection{Communication Graph and Algebraic Connectivity}
+\label{sec:lambda2}
+
+At each step the \emph{mission proximity graph}
+$G(t)=(V,E(t))$ places an undirected edge $(i,j)\in E(t)$
+whenever $\|\mathbf{p}_i(t)-\mathbf{p}_j(t)\|_2\le R_{\mathrm{tx}}$,
+with transmission range $R_{\mathrm{tx}}=100$\,m.
+All edges carry unit weight ($w_{ij}=1$).
+The graph Laplacian is $L=D-A$, where
+$A_{ij}=\mathbf{1}[(i,j)\in E(t)]$ and
+$D=\operatorname{diag}(A\mathbf{1})$.
+Unit weights are used throughout: assigning weights
+proportional to Euclidean distance would treat
+near-out-of-range links as the \emph{strongest} in the
+Laplacian, inverting physical link quality.
+
+The \emph{Fiedler value} $\lambda_2(G)$---the second-smallest
+eigenvalue of $L$---serves as the connectivity metric.
+Three properties govern its interpretation:
+(i)~$\lambda_2=0$ if and only if $G$ is disconnected;
+(ii)~$\lambda_2\in[0,N]$ for a unit-weight $N$-node graph;
+(iii)~larger $\lambda_2$ implies more robust connectivity.
+
+We distinguish two conditions:
+\begin{itemize}
+  \item A \textbf{true-partition event} occurs at step $t$
+        when $\lambda_2(G(t))=0$.
+        An \emph{episode} is a maximal contiguous run of
+        true-partition steps.
+  \item A \textbf{weak-connectivity condition} occurs when
+        $0<\lambda_2(G(t))<\theta$, with threshold $\theta=0.5$.
+        Across the 30 evaluation seeds this condition arises on
+        $52.7\pm15.2$\,steps/seed (mean\,$\pm$\,95\,\%\,CI).
+\end{itemize}
+Every true-partition event satisfies the weak-connectivity
+condition, but not vice versa.
+
+\subsection{Initialization}
+
+All experiments begin from a \emph{connected 5$\times$2 grid}:
+drones are placed at
+$x\in\{55,77.5,100,122.5,145\}$\,m,
+$y\in\{85,115\}$\,m,
+$z=25$\,m.
+The maximum pairwise initial distance is
+$\sqrt{90^2+30^2}\approx94.9$\,m~$<R_{\mathrm{tx}}$,
+guaranteeing a complete proximity graph at $t=0$ so that no
+seed begins with a pre-existing partition.
+
+% ================================================================
+\section{Methodology}
+\label{sec:method}
+% ================================================================
+
+\subsection{Structural Limitation of MST-Subdivision Relay Placement}
+
+Standard Steiner-relay heuristics identify relay positions by
+subdividing MST edges of the complete Euclidean graph on the
+mission drones that exceed $R_{\mathrm{tx}}$ \TODO{cite}.
+The following lemma establishes that this class of heuristic
+cannot act before a partition occurs.
+
+\begin{lemma}[MST-subdivision is idle on connected graphs]
+\label{lem:mst}
+If the mission proximity graph $G(t)$ is connected, the
+MST-subdivision heuristic returns an empty relay-target set.
+\end{lemma}
+
+\begin{proof}
+Kruskal's algorithm builds the MST of the complete Euclidean
+graph $G_c$ by processing edges in non-decreasing weight order.
+A relay candidate is generated only for an MST edge whose
+weight exceeds $R_{\mathrm{tx}}$.
+Since $G(t)$ is connected, it contains a spanning tree
+$T\subseteq G(t)$ whose every edge satisfies
+$\|\mathbf{p}_i-\mathbf{p}_j\|_2\le R_{\mathrm{tx}}$.
+All edges of $G(t)$ therefore appear in $G_c$ with weight
+$\le R_{\mathrm{tx}}$ and are processed before any edge of
+greater weight.
+By the time Kruskal considers a candidate edge
+$(i,j)$ with weight~$>R_{\mathrm{tx}}$, vertices $i$ and
+$j$ are already connected through the spanning forest
+(since the edges of $G(t)$ alone connect all of $V$);
+the candidate is discarded.
+No MST edge exceeds $R_{\mathrm{tx}}$, so no relay target
+is produced.
+\end{proof}
+
+\begin{corollary}
+\label{cor:equiv}
+A relay conditioned on $\lambda_2<\theta$ with
+$\theta\in(0,1)$ and MST-subdivision targeting is
+behaviourally identical to one conditioned on $\lambda_2=0$:
+the threshold change affects the trigger but not the target,
+and no target exists while $\lambda_2>0$.
+\end{corollary}
+
+\noindent\textbf{Empirical confirmation.}
+Over 300 steps at a representative seed, all 275 connected
+steps ($\lambda_2>0$) returned zero relay targets, and all
+25 disconnected steps ($\lambda_2=0$) returned at least one
+target.
+This motivates the \emph{anticipatory} targeting heuristics
+introduced below, which produce a valid target whenever
+$\lambda_2\in(0,\theta)$.
+
+\subsection{Controller Conditions}
+
+We evaluate four conditions, labelled A--D:
+
+\begin{enumerate}[label=\textbf{\Alph*.}, leftmargin=*, nosep]
+
+\item \textbf{No relay.}
+  No relay node is added; $G(t)$ is the realised topology.
+
+\item \textbf{Reactive-MST.}
+  \emph{Trigger}: $\lambda_2^{\mathrm{mis}}=0$.
+  \emph{Target}: MST-subdivision applied to the disconnected
+  mission graph.
+
+\item \textbf{Anticipatory-LongestLink.}
+  \emph{Trigger}: $\lambda_2^{\mathrm{mis}}<0.5$.
+  \emph{Target when connected}:
+    midpoint of the longest edge in the MST of the complete
+    Euclidean graph on the mission positions---the link
+    closest to $R_{\mathrm{tx}}$ and therefore most likely to
+    fail next.
+  Falls back to MST-subdivision when
+  $\lambda_2^{\mathrm{mis}}=0$.
+
+\item \textbf{Anticipatory-FiedlerCut.}
+  \emph{Trigger}: $\lambda_2^{\mathrm{mis}}<0.5$.
+  \emph{Target when connected}:
+    midpoint of the longest edge in the mission proximity
+    graph that crosses the bipartition defined by the sign of
+    the Fiedler eigenvector of $L$---the spectral bottleneck
+    link.
+  Falls back to MST-subdivision when
+  $\lambda_2^{\mathrm{mis}}=0$.
+
+\end{enumerate}
+
+In conditions B--D the trigger evaluates
+$\lambda_2^{\mathrm{mis}}$ on the \emph{mission-only} graph;
+the target heuristic receives the same position snapshot.
+
+\subsection{Finite-Speed Relay Kinematics}
+
+The relay is a physical agent with persistent position
+$\mathbf{r}(t)\in\mathcal{V}$.
+On each step at which the trigger fires and a valid target
+$\mathbf{p}^*(t)$ is available, the relay moves as
+\begin{equation}
+  \mathbf{r}(t)
+  = \mathbf{r}(t-1)
+    + \min\!\bigl(v_r\Delta t,\,
+                  \|\mathbf{p}^*(t)-\mathbf{r}(t-1)\|_2\bigr)
+      \cdot\hat{\mathbf{d}}(t),
+  \label{eq:relay}
+\end{equation}
+where
+$\hat{\mathbf{d}}(t)
+ =(\mathbf{p}^*(t)-\mathbf{r}(t-1))
+  /\|\mathbf{p}^*(t)-\mathbf{r}(t-1)\|_2$
+and relay speed $v_r=8.0$\,m/s.
+On first activation the relay spawns at the mission-swarm
+centroid.
+When the trigger does not fire, the relay \emph{holds its
+current position}; it does not return to the centroid between
+dispatches.
+Connectivity edges between the relay and mission drones are
+formed from $\mathbf{r}(t)$---the relay's actual position
+after movement---not from $\mathbf{p}^*(t)$.
+Cumulative relay flight distance is accumulated over all
+$\Delta t$-steps as
+$d_{\mathrm{relay}}
+ =\sum_{t=1}^{T}\|\mathbf{r}(t)-\mathbf{r}(t-1)\|_2$.
+The \emph{realised topology} at step $t$ augments the
+mission graph with the relay node and its induced edges when
+the relay is deployed; all connectivity metrics are computed
+on this realised graph.
+
+\subsection{Evaluation Protocol and Metrics}
+
+Each condition is evaluated over $S{=}30$ independently seeded
+trials with the connected-grid initialisation of
+Section~\ref{sec:system}.
+Results are reported as mean\,$\pm$\,95\,\%\,CI
+($z{=}1.96$).
+Pairwise comparisons use the paired Wilcoxon signed-rank test
+on per-seed differences.
+
+The following metrics are computed per seed and condition.
+Let $\lambda_2^*(t)$ denote the Fiedler value of the realised
+topology at step~$t$.
+
+\begin{itemize}
+  \item \textbf{Episode count} $e$:
+        number of maximal contiguous runs of steps satisfying
+        $\lambda_2^*(t)=0$.
+
+  \item \textbf{Total duration} $\delta$:
+        $\delta = \lvert\{t : \lambda_2^*(t)=0\}\rvert$,
+        the total number of disconnected steps.
+
+  \item \textbf{Connectivity ratio} $\rho$:
+        at each step, the fraction of node pairs $(i,j)$,
+        $i<j$, that are mutually reachable in the realised
+        proximity graph; $\rho$ is the mean of this fraction
+        over $T$ steps.
+
+  \item \textbf{Relay travel} $d_{\mathrm{relay}}$:
+        cumulative Euclidean flight distance of the relay
+        (metres), as defined above.
+
+  \item \textbf{Cost-normalised efficiency} $\eta$:
+        episodes prevented relative to condition~A per 100\,m
+        of relay flight,
+        \begin{equation}
+          \eta = \frac{\bar{e}_{\mathrm{A}} - \bar{e}}
+                      {\bar{d}_{\mathrm{relay}}}
+                 \times 100
+                 \quad\text{(episodes per 100\,m)},
+          \label{eq:eta}
+        \end{equation}
+        where $\bar{e}_{\mathrm{A}}$ is the mean episode count
+        under condition~A.
+        This metric penalises solutions that prevent episodes
+        only by flying large distances.
+\end{itemize}

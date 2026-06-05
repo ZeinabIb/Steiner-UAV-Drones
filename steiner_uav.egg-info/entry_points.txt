@@ -1,0 +1,2 @@
+[console_scripts]
+steiner-uav = steiner_uav.simulation.run_sim:run_comparison
