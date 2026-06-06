@@ -162,6 +162,9 @@ def anticipatory_table(res, seeds, label=""):
 print("Phase 1: random-init, all 30 seeds ...")
 R = run_batch(SEEDS)
 
+print("\nPhase 2: connected-init (5×2 grid), all 30 seeds ...")
+RC = run_batch(SEEDS, extra_kwargs={"init_connected": True})
+
 
 # ════════════════════════════════════════════════════════════════════════════════
 # SECTION 1 — Cost-normalised metric
@@ -189,61 +192,102 @@ print(f"  B has better cost efficiency; C achieves a lower episode floor at ~1.8
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# SECTION 2 — Per-seed scatter: episodes vs relay travel
+# SECTION 2 — Per-seed scatter (connected-init data = same as Table 1)
 # ════════════════════════════════════════════════════════════════════════════════
+# Uses RC (Phase 2) throughout — random-init R is NOT used here.
+# Okabe-Ito colorblind-safe palette; distinct marker shapes.
+# Per-seed cloud: B and C at alpha=0.35; D faint (alpha=0.15, dominated).
+# Means: errorbar markers for all four conditions (CI on both axes).
+# Pareto frontier: straight line through condition means A → B → C only.
 
-fig, ax = plt.subplots(figsize=(9, 6))
+CB = {"A": "#000000", "B": "#0072B2", "C": "#009E73", "D": "#D55E00"}
+MK = {"A": "*",       "B": "o",       "C": "s",       "D": "^"}
 
-all_pts = []   # (travel, episodes, tag) for Pareto computation
+fig, ax = plt.subplots(figsize=(8, 6))
 
-for tag in RELAY_TAGS:
-    ep_s  = [episodes(R[tag][s]["fiedler_values"]) for s in SEEDS]
-    trv_s = [R[tag][s]["relay_distances"][-1]      for s in SEEDS]
-    ax.scatter(trv_s, ep_s, color=COLORS[tag], alpha=0.65, s=45,
-               label=LABELS[tag], zorder=3)
-    # annotate means
-    ax.scatter([np.mean(trv_s)], [np.mean(ep_s)],
-               color=COLORS[tag], s=200, marker="D", edgecolors="black",
-               linewidths=1.2, zorder=5)
-    all_pts.extend(zip(trv_s, ep_s, [tag]*30))
+# ── per-seed clouds (B and C prominent; D faint; A omitted — all at x=0) ──────
+for tag, alpha_pt in [("D", 0.15), ("B", 0.35), ("C", 0.35)]:
+    ep_s  = np.array([episodes(RC[tag][s]["fiedler_values"]) for s in SEEDS], float)
+    trv_s = np.array([RC[tag][s]["relay_distances"][-1]      for s in SEEDS], float)
+    ax.scatter(trv_s, ep_s, color=CB[tag], alpha=alpha_pt, s=40,
+               marker=MK[tag], zorder=2)
 
-# Pareto frontier (lower-left) among all 90 per-seed points
-all_pts_arr = sorted(all_pts, key=lambda p: (p[0], p[1]))
-pareto = []
-min_ep = float("inf")
-for (trv, ep, _) in all_pts_arr:
-    if ep < min_ep:
-        pareto.append((trv, ep))
-        min_ep = ep
-pareto_trv, pareto_ep = zip(*pareto) if pareto else ([], [])
-ax.step(pareto_trv, pareto_ep, where="post", color="black", lw=1.2,
-        ls="--", label="Pareto frontier", zorder=4)
+# ── condition means with 95% CI error bars on BOTH axes ───────────────────────
+mean_coords = {}
+for tag in ["A", "B", "C", "D"]:
+    ep_s  = np.array([episodes(RC[tag][s]["fiedler_values"]) for s in SEEDS], float)
+    trv_s = np.array([RC[tag][s]["relay_distances"][-1]      for s in SEEDS], float)
+    mx, my   = float(np.mean(trv_s)), float(np.mean(ep_s))
+    cix, ciy = ci95(trv_s), ci95(ep_s)
+    mean_coords[tag] = (mx, my, cix, ciy)
+    lbl = LABELS[tag] + (" (dominated)" if tag == "D" else "")
+    ax.errorbar(mx, my,
+                xerr=cix, yerr=ciy,
+                fmt=MK[tag], color=CB[tag],
+                markersize=13 if tag != "D" else 9,
+                markeredgecolor="black", markeredgewidth=0.9,
+                elinewidth=1.6, capsize=5,
+                alpha=0.45 if tag == "D" else 1.0,
+                label=lbl, zorder=6)
+
+# ── Pareto frontier: straight line through condition means A → B → C ──────────
+# D is off the frontier (more episodes AND more travel than C).
+pareto_pts = sorted([mean_coords[t][:2] for t in ["A", "B", "C"]], key=lambda p: p[0])
+px, py = zip(*pareto_pts)
+ax.plot(px, py, color="black", lw=1.5, ls="--", zorder=5,
+        label="Pareto frontier (A→B→C means)")
 
 ax.set_xlabel("Relay travel per seed (m)", fontsize=12)
 ax.set_ylabel("Disconnection episodes per seed", fontsize=12)
-ax.set_title("Episode count vs relay travel  (per seed, seeds 0–29)\n"
-             "Diamond = condition mean", fontsize=11)
+ax.set_title("Episode count vs relay travel — connected init, seeds 0–29\n"
+             "Large markers = condition means ± 95% CI; dashed = Pareto frontier",
+             fontsize=11)
 ax.legend(fontsize=9, loc="upper right")
 ax.grid(True, ls=":", alpha=0.4)
 
 out_path = os.path.join(os.path.dirname(__file__), "pareto_scatter.png")
-fig.savefig(out_path, dpi=150, bbox_inches="tight")
+fig.savefig(out_path, dpi=300, bbox_inches="tight")
 plt.close(fig)
-print(f"\nScatter saved → {out_path}")
 
-# Pareto verdict
-ep_B  = float(np.mean([episodes(R["B"][s]["fiedler_values"]) for s in SEEDS]))
-ep_C  = float(np.mean([episodes(R["C"][s]["fiedler_values"]) for s in SEEDS]))
-trv_B = float(np.mean([R["B"][s]["relay_distances"][-1]      for s in SEEDS]))
-trv_C = float(np.mean([R["C"][s]["relay_distances"][-1]      for s in SEEDS]))
+# ── verify plotted means match Table 1 ────────────────────────────────────────
+EXPECTED = {
+    "A": (0.0,    3.9000),
+    "B": (295.47, 2.0333),
+    "C": (512.31, 1.7667),
+    "D": (531.70, 2.0000),
+}
+print(f"\n{'='*72}")
+print("  SECTION 2 — SCATTER MEAN COORDINATES (connected init, n=30)")
+print(f"  [expected: A(0m,3.90ep) B(295m,2.03ep) C(512m,1.77ep) D(532m,2.00ep)]")
+print(f"{'='*72}")
+all_ok = True
+for tag in ["A", "B", "C", "D"]:
+    mx, my, cix, ciy = mean_coords[tag]
+    ex_trv, ex_ep = EXPECTED[tag]
+    ok_trv = abs(mx - ex_trv) < 1.5
+    ok_ep  = abs(my - ex_ep)  < 0.01
+    status = "OK" if (ok_trv and ok_ep) else "MISMATCH"
+    if status != "OK":
+        all_ok = False
+    print(f"  {tag}: travel={mx:7.2f}m  (expect≈{ex_trv:6.1f}m  {('OK' if ok_trv else 'MISMATCH'):<8})"
+          f"  episodes={my:.4f}  (expect≈{ex_ep:.4f}  {('OK' if ok_ep else 'MISMATCH'):<8})"
+          f"  CI=(±{cix:.1f}m, ±{ciy:.4f}ep)")
+print(f"  {'All means match Table 1.' if all_ok else 'WARNING: mismatch detected — check RC run.'}")
+print(f"  Pareto frontier drawn through means: "
+      f"A({px[0]:.0f}m,{py[0]:.2f}ep) → B({px[1]:.0f}m,{py[1]:.2f}ep) → C({px[2]:.0f}m,{py[2]:.2f}ep)")
+print(f"  Scatter saved → {out_path}  (300 dpi)")
+print(f"{'='*72}")
 
-print(f"\n  Pareto comparison B vs C (means):")
-print(f"    B: {ep_B:.1f} ep,  {trv_B:.0f} m travel")
-print(f"    C: {ep_C:.1f} ep,  {trv_C:.0f} m travel")
-if ep_C < ep_B and trv_C > trv_B:
-    print("  C does NOT dominate B (B is cheaper; C has fewer episodes).")
-    print("  They trade off: C lies on the Pareto frontier to the upper-left of B.")
-elif ep_C <= ep_B and trv_C <= trv_B:
+# ── Pareto verdict (mean comparison) ──────────────────────────────────────────
+mx_B, my_B = mean_coords["B"][:2]
+mx_C, my_C = mean_coords["C"][:2]
+print(f"\n  Pareto comparison B vs C (connected-init means):")
+print(f"    B: {my_B:.4f} ep,  {mx_B:.1f} m travel")
+print(f"    C: {my_C:.4f} ep,  {mx_C:.1f} m travel")
+if my_C < my_B and mx_C > mx_B:
+    print("  C does NOT dominate B — they trade off (C: fewer episodes, more travel).")
+    print("  Both lie on the Pareto frontier; D lies strictly off it.")
+elif my_C <= my_B and mx_C <= mx_B:
     print("  C dominates B (strictly better on both axes).")
 else:
     print("  B dominates C or they are equivalent.")
@@ -296,8 +340,7 @@ anticipatory_table(R, connected_seeds, label="— connected-start seeds only")
 print(f"\n{'='*68}")
 print("  SECTION 4 — CONNECTED INITIALISATION (5×2 grid, seeds 0–29)")
 print(f"{'='*68}")
-print("\nRunning connected-init batch ...")
-RC = run_batch(SEEDS, extra_kwargs={"init_connected": True})
+# RC already computed in Phase 2 above.
 
 # How many seeds still start with λ₂=0 under connected init?
 still_part = [s for s in SEEDS if RC["A"][s]["fiedler_values"][0] == 0.0]
